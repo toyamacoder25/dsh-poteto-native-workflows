@@ -33,7 +33,7 @@ async function mountApp(browser, options = {}) {
     window.__ModuleLoader__ = { load(def) { window.__factory = def.factory; } };
   });
   await page.addScriptTag({ path: CLIENT });
-  const init = await page.evaluate(() => {
+  const init = await page.evaluate((remoteConfig) => {
     const mount = document.getElementById('mount');
     mount.className = 'pnw-page';
     const ReactShim = {
@@ -56,19 +56,36 @@ async function mountApp(browser, options = {}) {
       },
     };
     const applyDeps = [];
-    mod.apply({ inject(deps, cb) { applyDeps.push(deps); cb(pageCtx); } });
+    const desktopCalls = { canOpen: [], open: [] };
+    window.__desktopCalls = desktopCalls;
+    const remote = remoteConfig ? {
+      desktopFiles: {
+        async canOpen() {
+          desktopCalls.canOpen.push(null);
+          if (remoteConfig.canOpen === 'throw') throw new Error('desktop unavailable');
+          return remoteConfig.canOpen;
+        },
+        async open(request) {
+          desktopCalls.open.push(request);
+          if (remoteConfig.openDelay) await new Promise((resolve) => setTimeout(resolve, remoteConfig.openDelay));
+          if (remoteConfig.open === 'throw') throw new Error('desktop unavailable');
+          return remoteConfig.open;
+        },
+      },
+    } : undefined;
+    mod.apply({ remote, inject(deps, cb) { applyDeps.push(deps); cb(pageCtx); } });
     const style = document.createElement('style');
     style.textContent = mod.stylesheets['styles.css'].text();
     document.head.appendChild(style);
     window.__registered = registrations;
     registeredMain();
-    return { applyDeps, registrations: registrations.map((r) => {
+    return { applyDeps, inject: mod.inject, registrations: registrations.map((r) => {
       const out = { name: r.name };
       for (const field of ['key', 'id', 'order']) if (r[field] !== undefined) out[field] = r[field];
       if (r.label) out.label = r.label();
       return out;
     }) };
-  });
+  }, options.remote || null);
   return { context, page, errors, init };
 }
 
@@ -106,9 +123,12 @@ async function main() {
 
   assert.equal(init.registrations.length, 2, 'registers exactly two UI pieces');
   assert.deepEqual(init.applyDeps, [['layout']]);
+  assert.deepEqual(init.inject, ['slots', 'remote', 'remote.desktopFiles']);
   assert.deepEqual(init.registrations[0], { name: 'main', key: 'poteto-native-workflows' });
   assert.deepEqual(init.registrations[1], { name: 'sidebar.panellist', id: 'poteto-native-workflows', order: 40, label: '土豆姐原生工作流' });
   pass('slot registration', 'main + sidebar.panellist order 40');
+
+  assert.equal(await page.locator('.pnw-open-browser').count(), 0, 'without a desktop remote, no host-only browser button is rendered');
 
   assert.equal(await page.locator('.pnw-brand-title').innerText(), '土豆姐原生工作流');
   assert.equal(await page.locator('.pnw-brand-sub').innerText(), 'PSTACK · 0.15.51 · 只读');
@@ -120,6 +140,25 @@ async function main() {
   assert.equal(DATA.meta.translatedCount, 60);
   assert.equal(DATA.skills.filter((s) => s.translated).length, 60);
   pass('initial shell', 'brand, hero, tabs, 60/60 fully translated, counting note');
+
+  // Typography follows DSH's content font-size setting instead of staying at fixed px.
+  const fontSizes = (selectors) => page.evaluate((list) => Object.fromEntries(
+    list.map((selector) => [selector, Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize)]),
+  ), selectors);
+  const fontSelectors = ['.pnw-page', '.pnw-brand-title', '.pnw-brand-sub', '.pnw-card-zh', '.pnw-card-desc'];
+  const baseFontSizes = { '.pnw-page': 14, '.pnw-brand-title': 13.5, '.pnw-brand-sub': 9.5, '.pnw-card-zh': 19, '.pnw-card-desc': 13.2 };
+  const atDefault = await fontSizes(fontSelectors);
+  for (const selector of fontSelectors) {
+    assert.ok(Math.abs(atDefault[selector] - baseFontSizes[selector]) < 0.02, `${selector} default size`);
+  }
+  await page.evaluate(() => document.body.style.setProperty('--dsh-content-font-size', '22px'));
+  const atLarge = await fontSizes(fontSelectors);
+  for (const selector of fontSelectors) {
+    const expected = baseFontSizes[selector] * 22 / 14;
+    assert.ok(Math.abs(atLarge[selector] - expected) < 0.02, `${selector} scales with DSH content font size`);
+  }
+  await page.evaluate(() => document.body.style.removeProperty('--dsh-content-font-size'));
+  pass('content font size follows DSH setting', '14px → 22px scales page, headings, labels, card titles');
 
   const stageOrder = DATA.stages.map((s) => s.id);
   assert.deepEqual(stageOrder, ['prepare', 'design', 'build', 'verify', 'always']);
@@ -393,6 +432,83 @@ async function main() {
   pass('mobile language toggle');
   assert.deepEqual(mobile.errors, [], 'no mobile runtime errors');
   await mobile.context.close();
+
+  // ── Open the standalone page in the desktop browser ───────────────────────
+  const htmlPath = path.join(ROOT, 'poteto-native-workflows.html');
+  const hosted = await mountApp(browser, {
+    remote: { canOpen: { ok: true, value: true }, open: { ok: true }, openDelay: 120 },
+  });
+  const hostedButton = hosted.page.locator('.pnw-open-browser');
+  await hostedButton.waitFor({ state: 'visible' });
+  assert.equal((await hostedButton.innerText()).trim(), '在浏览器打开');
+  assert.equal(await hosted.page.locator('.pnw-open-browser-label').isVisible(), true);
+  await hosted.page.screenshot({ path: path.join(SHOTS, 'desktop-light-open-browser.png') });
+  await hostedButton.click();
+  assert.equal(await hostedButton.isDisabled(), true, 'button locks while the host opens the page');
+  assert.equal((await hostedButton.innerText()).trim(), '正在打开…');
+  assert.equal(await hostedButton.getAttribute('aria-busy'), 'true');
+  await hosted.page.waitForFunction(() => document.querySelector('.pnw-open-status').textContent.includes('已在默认浏览器中打开'));
+  assert.equal((await hostedButton.innerText()).trim(), '已打开');
+  assert.equal(await hostedButton.getAttribute('aria-busy'), null);
+  const hostCalls = await hosted.page.evaluate(() => window.__desktopCalls);
+  assert.equal(hostCalls.canOpen.length, 1);
+  assert.deepEqual(hostCalls.open, [{ path: htmlPath }], 'opens the generated standalone file, not the plugin bundle');
+  await hosted.page.waitForTimeout(1750);
+  assert.equal((await hostedButton.innerText()).trim(), '在浏览器打开');
+  assert.equal(await hostedButton.isDisabled(), false);
+  assert.deepEqual(hosted.errors, [], 'no runtime errors while opening the browser');
+  pass('open in browser', 'visible when supported; one click asks the desktop host to open the generated HTML; busy and done states settle');
+  await hosted.context.close();
+
+  const unavailable = await mountApp(browser, {
+    remote: { canOpen: { ok: false, value: false }, open: { ok: true } },
+  });
+  await unavailable.page.waitForTimeout(30);
+  assert.equal(await unavailable.page.locator('.pnw-open-browser').count(), 1);
+  assert.equal(await unavailable.page.locator('.pnw-open-browser').isVisible(), false, 'stays hidden when the host cannot open a browser');
+  assert.deepEqual(await unavailable.page.evaluate(() => window.__desktopCalls.open), []);
+  assert.deepEqual(unavailable.errors, []);
+  pass('open in browser availability', 'hidden when canOpen resolves false');
+  await unavailable.context.close();
+
+  const failing = await mountApp(browser, {
+    remote: { canOpen: { ok: true, value: true }, open: 'throw' },
+  });
+  const failingButton = failing.page.locator('.pnw-open-browser');
+  await failingButton.waitFor({ state: 'visible' });
+  await failingButton.click();
+  await failing.page.waitForFunction(() => !document.querySelector('.pnw-open-browser').disabled);
+  assert.equal((await failingButton.innerText()).trim(), '重试打开');
+  assert.equal(await failingButton.isDisabled(), false);
+  assert.ok((await failing.page.locator('.pnw-open-status').textContent()).includes('没能打开默认浏览器'));
+  assert.equal(await failingButton.getAttribute('title'), '没能打开默认浏览器，点此重试');
+  await failingButton.click();
+  await failing.page.waitForFunction(() => window.__desktopCalls.open.length === 2);
+  assert.equal((await failingButton.innerText()).trim(), '重试打开');
+  assert.deepEqual(failing.errors, [], 'failed opens are handled in the UI');
+  pass('open in browser failure', 'host failure restores the button, announces the problem and retries');
+  await failing.context.close();
+
+  const narrowHosted = await mountApp(browser, {
+    width: 414, height: 896,
+    remote: { canOpen: { ok: true, value: true }, open: { ok: true } },
+  });
+  await narrowHosted.page.locator('.pnw-open-browser').waitFor({ state: 'visible' });
+  const narrowMetrics = await narrowHosted.page.evaluate(() => {
+    const root = document.querySelector('.pnw-page');
+    const button = document.querySelector('.pnw-open-browser').getBoundingClientRect();
+    const search = document.querySelector('.pnw-search-wrap').getBoundingClientRect();
+    const label = getComputedStyle(document.querySelector('.pnw-open-browser-label')).display;
+    return { clientWidth: root.clientWidth, scrollWidth: root.scrollWidth, button: { left: button.left, right: button.right, width: button.width }, search: { left: search.left, right: search.right }, label };
+  });
+  assert.ok(narrowMetrics.scrollWidth <= narrowMetrics.clientWidth + 1, 'hosted mobile has no horizontal overflow');
+  assert.ok(narrowMetrics.button.left >= 0 && narrowMetrics.button.right <= 414, 'browser button fits inside 414px');
+  assert.ok(narrowMetrics.button.width <= 37 && narrowMetrics.label === 'none', 'browser button collapses to its icon on narrow screens');
+  assert.ok(narrowMetrics.search.left >= 0 && narrowMetrics.search.right <= 414, 'search still fits beside the browser button');
+  await narrowHosted.page.screenshot({ path: path.join(SHOTS, 'mobile-light-open-browser.png') });
+  assert.deepEqual(narrowHosted.errors, [], 'no mobile host-button runtime errors');
+  pass('open in browser narrow layout', 'icon-only at 414px; no overflow');
+  await narrowHosted.context.close();
 
   // ── Dark theme smoke + screenshot ──────────────────────────────────────────
   const dark = await mountApp(browser, { theme: 'dark' });

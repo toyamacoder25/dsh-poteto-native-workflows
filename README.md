@@ -6,6 +6,10 @@
 
 ![总览](assets/screenshot-01-overview.png)
 
+## 直接打开 HTML
+
+在 DSH 里打开插件，点页面右上角的「在浏览器打开」，系统默认浏览器就会打开完整的离线页面，DSH 可以继续留在旁边聊天。也可以直接双击仓库根目录的 [`poteto-native-workflows.html`](poteto-native-workflows.html)。它离线可用，跟随系统的浅色 / 深色主题，不需要安装 DSH 或联网。它和 DSH 插件由同一份 `src/` 源码、同一次构建生成，内容和交互一致；离线页面里不会出现这个按钮。
+
 ## 它做什么
 
 - **按阶段浏览**：准备 → 设计 → 实现 → 验证与交付，另有贯穿全程的 3 个技能。每个阶段说明它在问什么、离开时要带走什么。
@@ -52,7 +56,7 @@
 - **从本地目录**：克隆或下载本仓库，在 DSH 的插件管理里添加本地插件目录，指向仓库根目录；启用后左侧栏出现金色土豆图标。命令行安装 GitHub 源码的方式以你所用的 DSH 版本说明为准。
 - 插件是纯前端只读页面，没有运行时依赖，也没有安装脚本。
 
-安装后，点左侧栏的「土豆姐原生工作流」，先从「准备」开始读。
+安装后，点左侧栏的「土豆姐原生工作流」，从「准备」开始读；想挪到独立浏览器窗口时，点右上角的「在浏览器打开」。
 
 ## 翻译说明
 
@@ -65,19 +69,21 @@
 
 ```bash
 npm install
-npm run build     # 重新生成 src/data.json 和 client.js
+npm run build     # 重新生成 src/data.json、client.js 和 poteto-native-workflows.html
 npm run verify    # 校验 60 篇译文与上游的结构、代码、链接
-npm test          # 构建后跑 36 项真实浏览器回归
+npm test          # 构建后跑 DSH 插件 41 项 + 离线 HTML 13 项真实浏览器回归
 ```
 
 - 运行时零依赖。`npm install` 只安装测试用的 `playwright-core`；Python 构建只用标准库。
 - `npm test` 会优先使用本机已有的 Chrome / Brave / Edge，也可以用 `BROWSER_BIN=/path/to/chrome npm test` 指定。机器上都没有时先执行 `npx playwright-core install chromium`。测试截图输出到 `test-results/screenshots/`（不提交）。
-- `client.js` 是唯一需要随仓库分发的构建产物，已提交；修改页面样式或文案请改 `src/` 下的源文件再构建，不要直接改 `client.js`。
+- `client.js` 和 `poteto-native-workflows.html` 都是已提交的构建产物；修改页面样式或文案请改 `src/` 下的源文件再构建，不要直接改它们。
+- `client.js` 的「在浏览器打开」记录构建时离线 HTML 的绝对路径；移动仓库目录后重新执行 `npm run build`。
 - 构建与检查只读本仓库内的上游快照和译文，不依赖工作区外路径。
 
 ```text
 .
 ├── client.js                 # 构建产物：DSH 客户端入口，含全部内容、样式与交互
+├── poteto-native-workflows.html # 构建产物：可双击打开的离线单文件页面
 ├── index.js                  # DSH 插件入口
 ├── cordis.patch.yml          # DSH bundle 声明
 ├── icon.svg                  # 侧栏图标源文件
@@ -90,13 +96,14 @@ npm test          # 构建后跑 36 项真实浏览器回归
 ├── translations/zh-CN/       # 60 篇中文精译
 ├── upstream/                 # pstack 0.15.51 上游快照
 ├── scripts/verify-translations.py
-├── tests/plugin.test.cjs     # 36 项浏览器回归
+├── tests/plugin.test.cjs     # 37 项 DSH 插件浏览器回归
+├── tests/standalone.test.cjs # 13 项离线 HTML 浏览器回归
 └── assets/                   # 截图与 PNG 图标
 ```
 
 ## English
 
-**Poteto Native Workflows** is a read-only DeepSeek Harness plugin that turns pstack 0.15.51 into a staged, searchable library in the sidebar. It ships all 36 workflow skills and 24 engineering principles from [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack) with a complete Chinese translation (60/60), toggled side by side with the original English. The stage view is an editorial reading order, not an upstream hard classification. Runtime has zero dependencies and makes no network requests. Built and verified on DSH 0.3.0-rc.3.
+**Poteto Native Workflows** is a read-only DeepSeek Harness plugin that turns pstack 0.15.51 into a staged, searchable library in the sidebar. It ships all 36 workflow skills and 24 engineering principles from [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack) with a complete Chinese translation (60/60), toggled side by side with the original English. The stage view is an editorial reading order, not an upstream hard classification. Runtime has zero dependencies and makes no network requests. The same build also emits `poteto-native-workflows.html`, a self-contained single-file offline copy that follows the system light/dark scheme. Built and verified on DSH 0.3.0-rc.3.
 
 ## 许可与致谢
 

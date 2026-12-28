@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assemble the read-only pstack catalogue and the client bundle."""
+"""Assemble the read-only pstack catalogue, the client bundle and the offline HTML."""
+import html
 from pathlib import Path
 import json
 import re
@@ -231,6 +232,121 @@ def load_translation(name: str) -> tuple[str, str]:
     return desc, body
 
 
+def standalone_html(client: str, version: str) -> str:
+    """Wrap the generated client in one offline HTML document with its own theme tokens."""
+    if not client.strip():
+        raise ValueError('standalone_html needs the generated client')
+    bundle = re.sub(r'</script', lambda match: '<\\/' + match.group(0)[2:], client, flags=re.I)
+    if re.search(r'</script', bundle, re.I):
+        raise ValueError('Client bundle still contains a closing script tag')
+    title = html.escape(f'土豆姐原生工作流 · Pstack {version}', quote=False)
+    document = """<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>__POTETO_TITLE__</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --dsw-alias-bg-base: #f7f8fa;
+      --dsw-alias-bg-layer-1: #ffffff;
+      --dsw-alias-bg-layer-2: #eef0f3;
+      --dsw-alias-label-primary: #161b22;
+      --dsw-alias-label-secondary: #4d5765;
+      --dsw-alias-label-tertiary: #7d8795;
+      --dsw-alias-border-l2: #d8dde4;
+      --dsw-alias-border-l1: #e8ebef;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --dsw-alias-bg-base: #141518;
+        --dsw-alias-bg-layer-1: #1c1e22;
+        --dsw-alias-bg-layer-2: #25282d;
+        --dsw-alias-label-primary: #f0ede7;
+        --dsw-alias-label-secondary: #b3b7be;
+        --dsw-alias-label-tertiary: #858b94;
+        --dsw-alias-border-l2: #3a3e45;
+        --dsw-alias-border-l1: #2b2e34;
+      }
+    }
+    html, body { margin: 0; height: 100%; background: var(--dsw-alias-bg-base); }
+    #poteto-native-workflows { height: 100%; }
+    .pnw-standalone-noscript {
+      margin: 0;
+      padding: 24px;
+      color: var(--dsw-alias-label-primary);
+      font: 15px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .pnw-standalone-error {
+      margin: 24px;
+      padding: 16px 18px;
+      border: 1px solid var(--dsw-alias-border-l2);
+      border-radius: 10px;
+      background: var(--dsw-alias-bg-layer-1);
+      color: var(--dsw-alias-label-primary);
+      font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+  <div id="poteto-native-workflows" class="pnw-page"><noscript><div class="pnw-standalone-noscript" role="alert">土豆姐原生工作流需要启用 JavaScript 才能显示。请在浏览器设置中允许本页运行 JavaScript，然后刷新。</div></noscript></div>
+  <script>
+    (function () {
+      "use strict";
+      var mount = document.getElementById("poteto-native-workflows");
+      function showFailure(error) {
+        var message = "离线页面启动失败：" + (error && error.message ? error.message : String(error));
+        if (mount) {
+          mount.innerHTML = "";
+          var box = document.createElement("pre");
+          box.className = "pnw-standalone-error";
+          box.setAttribute("role", "alert");
+          box.textContent = message;
+          mount.appendChild(box);
+        }
+        if (window.console && console.error) console.error(message, error);
+      }
+      try {
+        var definition = null;
+        window.__ModuleLoader__ = {
+          load: function (def) { definition = def; },
+        };
+/*__POTETO_CLIENT__*/
+        if (!definition || typeof definition.factory !== "function") {
+          throw new Error("client bundle did not call __ModuleLoader__.load");
+        }
+        var mod = definition.factory(function (id) {
+          if (id === "react") return {};
+          throw new Error("unexpected module request: " + id);
+        });
+        if (!mod || typeof mod.createApp !== "function") {
+          throw new Error("client bundle does not export createApp");
+        }
+        var sheet = mod.stylesheets && mod.stylesheets["styles.css"];
+        if (!sheet || typeof sheet.text !== "function") {
+          throw new Error("client bundle does not expose styles.css");
+        }
+        var style = document.createElement("style");
+        style.textContent = sheet.text();
+        document.head.appendChild(style);
+        mod.createApp(mount);
+      } catch (error) {
+        showFailure(error);
+        throw error;
+      }
+    })();
+  </script>
+</body>
+</html>
+"""
+    return document.replace('__POTETO_TITLE__', title).replace('/*__POTETO_CLIENT__*/', bundle)
+
+
 def main() -> None:
     plugin = json.loads((UPSTREAM / '.cursor-plugin' / 'plugin.json').read_text(encoding='utf-8'))
     if plugin['version'] != EXPECTED_VERSION:
@@ -322,16 +438,25 @@ def main() -> None:
     data_js = json.dumps(rendered, ensure_ascii=False, separators=(',', ':'))
     data_js = data_js.replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
     css_js = json.dumps(styles, ensure_ascii=False)
-    client = template.replace('/*__POTETO_DATA__*/null', data_js).replace('/*__POTETO_STYLES__*/null', css_js)
+    html_path = (HERE / 'poteto-native-workflows.html').resolve()
+    path_js = json.dumps(str(html_path), ensure_ascii=False)
+    bundle = template.replace('/*__POTETO_DATA__*/null', data_js).replace('/*__POTETO_STYLES__*/null', css_js)
     for marker in ('/*__POTETO_DATA__*/null', '/*__POTETO_STYLES__*/null'):
-        if marker in client:
+        if marker in bundle:
             raise SystemExit(f'Unreplaced marker: {marker}')
+    path_marker = '/*__POTETO_STANDALONE_PATH__*/null'
+    if path_marker not in bundle:
+        raise SystemExit(f'Missing marker: {path_marker}')
+    client = bundle.replace(path_marker, path_js)
+    standalone = standalone_html(bundle.replace(path_marker, 'null'), EXPECTED_VERSION)
     (HERE / 'client.js').write_text(client, encoding='utf-8')
+    html_path.write_text(standalone, encoding='utf-8')
 
     print(f'upstream pstack {EXPECTED_VERSION} · {len(workflows)} workflows + {len(principles)} principles')
     print(f'translated: {len(translated)}/{len(skills)}')
     print(f'stages: ' + ', '.join(f'{s["label"]}={s["count"]}' for s in stages))
     print(f'client.js: {(HERE / "client.js").stat().st_size:,} bytes')
+    print(f'{html_path.name}: {html_path.stat().st_size:,} bytes')
 
 
 if __name__ == '__main__':

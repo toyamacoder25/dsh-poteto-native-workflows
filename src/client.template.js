@@ -15,6 +15,8 @@
       const POTATO_SVG = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M12.2 3.5c4.1-.6 8.4 2.1 9.1 6.4.8 4.7-2.4 9.5-7.2 11-4 1.4-8.4-1-9.3-5.2-1.2-4.8 3-11.2 7.4-12.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10.3" cy="9.5" r="1" fill="currentColor"/><circle cx="14.4" cy="11.6" r="1" fill="currentColor"/><circle cx="10.7" cy="13.5" r=".8" fill="currentColor"/><path d="M12.7 15.7c1 .1 1.9.5 2.5 1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
       const SEARCH_SVG = '<svg class="pnw-search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 3.7 3.7" stroke-linecap="round"/></svg>';
       const X_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>';
+      const EXTERNAL_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.5 2.5h4v4M13.5 2.5l-6 6M6.5 3.5h-3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3"/></svg>';
+      const STANDALONE_PATH = /*__POTETO_STANDALONE_PATH__*/null;
 
       function SidebarIcon({ size = 16 } = {}) {
         return h(
@@ -46,10 +48,12 @@
         );
       }
 
-      function Page() {
-        const hostRef = React.useRef(null);
-        React.useEffect(() => createApp(hostRef.current), []);
-        return h("div", { className: "pnw-page", ref: hostRef });
+      function makePage(desktopFiles) {
+        return function Page() {
+          const hostRef = React.useRef(null);
+          React.useEffect(() => createApp(hostRef.current, desktopFiles ? { desktopFiles } : undefined), []);
+          return h("div", { className: "pnw-page", ref: hostRef });
+        };
       }
 
       const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -57,9 +61,10 @@
         return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ESC_MAP[ch]);
       }
 
-      function createApp(root) {
+      function createApp(root, options = {}) {
         if (!root) return () => {};
 
+        const desktopFiles = options.desktopFiles;
         const byName = new Map(DATA.skills.map((skill) => [skill.name, skill]));
         const stageById = new Map(DATA.stages.map((stage) => [stage.id, stage]));
         const categoryLabel = new Map(DATA.principleGroups.map((group) => [group.id, group.label]));
@@ -126,6 +131,7 @@
                   <kbd class="pnw-kbd" aria-hidden="true">/</kbd>
                   <button class="pnw-search-clear" type="button" data-action="clear-search" aria-label="清空搜索" hidden>${X_SVG}</button>
                 </div>
+                ${desktopFiles ? `<button class="pnw-open-browser" type="button" data-action="open-browser" aria-label="在默认浏览器中打开独立页面" title="在默认浏览器中打开独立页面" hidden><span class="pnw-open-browser-icon">${EXTERNAL_SVG}</span><span class="pnw-open-browser-label" data-open-label>在浏览器打开</span></button><span class="pnw-open-status" role="status" aria-live="polite" data-open-status></span>` : ""}
               </div>
             </div>
             <main class="pnw-main">
@@ -142,6 +148,75 @@
         const searchWrap = root.querySelector(".pnw-search-wrap");
         const clearButton = root.querySelector(".pnw-search-clear");
         const drawerRoot = root.querySelector("[data-drawer-root]");
+        const openButton = root.querySelector(".pnw-open-browser");
+        const openLabel = root.querySelector("[data-open-label]");
+        const openStatus = root.querySelector("[data-open-status]");
+        let alive = true;
+        let openBusy = false;
+        let openResetTimer = null;
+
+        function setOpenLabel(text) {
+          if (openLabel) openLabel.textContent = text;
+        }
+
+        function resetOpenButton() {
+          if (!openButton || !alive) return;
+          openResetTimer = null;
+          openBusy = false;
+          openButton.disabled = false;
+          openButton.classList.remove("is-done", "is-error");
+          openButton.removeAttribute("aria-busy");
+          openButton.title = "在默认浏览器中打开独立页面";
+          setOpenLabel("在浏览器打开");
+        }
+
+        async function openStandalone() {
+          if (!openButton || !desktopFiles || openBusy || !STANDALONE_PATH) return;
+          if (openResetTimer) {
+            clearTimeout(openResetTimer);
+            openResetTimer = null;
+          }
+          openBusy = true;
+          openButton.disabled = true;
+          openButton.classList.remove("is-done", "is-error");
+          openButton.setAttribute("aria-busy", "true");
+          openButton.title = "正在默认浏览器中打开独立页面";
+          setOpenLabel("正在打开…");
+          openStatus.textContent = "正在打开浏览器。";
+          let result = null;
+          try {
+            result = await desktopFiles.open({ path: STANDALONE_PATH });
+          } catch (error) {
+            result = null;
+          }
+          if (!alive) return;
+          openButton.removeAttribute("aria-busy");
+          if (result && result.ok === true) {
+            openButton.classList.add("is-done");
+            openButton.title = "已在默认浏览器中打开";
+            setOpenLabel("已打开");
+            openStatus.textContent = "已在默认浏览器中打开。";
+            openResetTimer = setTimeout(resetOpenButton, 1600);
+            return;
+          }
+          openBusy = false;
+          openButton.disabled = false;
+          openButton.classList.add("is-error");
+          openButton.title = "没能打开默认浏览器，点此重试";
+          setOpenLabel("重试打开");
+          openStatus.textContent = "没能打开默认浏览器。请确认独立页面还在，然后再试一次。";
+        }
+
+        async function checkOpenAvailability() {
+          if (!openButton || !desktopFiles || typeof desktopFiles.canOpen !== "function") return;
+          let result = null;
+          try {
+            result = await desktopFiles.canOpen();
+          } catch (error) {
+            result = null;
+          }
+          if (alive && result && result.ok === true && result.value === true) openButton.hidden = false;
+        }
 
         function statusPill(skill) {
           return skill.translated
@@ -535,6 +610,8 @@
             clearSearch(true);
           } else if (action === "close-drawer") {
             if (el.closest("[data-drawer-root]")) closeDrawer();
+          } else if (action === "open-browser") {
+            openStandalone();
           }
         }
 
@@ -602,8 +679,11 @@
         searchInput.addEventListener("keydown", onSearchKeydown);
         document.addEventListener("keydown", onDocKeydown);
         renderView();
+        if (openButton) checkOpenAvailability();
 
         return function destroy() {
+          alive = false;
+          if (openResetTimer) clearTimeout(openResetTimer);
           root.removeEventListener("click", onRootClick);
           searchInput.removeEventListener("input", onSearchInput);
           searchInput.removeEventListener("keydown", onSearchKeydown);
@@ -614,6 +694,8 @@
       }
 
       function apply(ctx) {
+        const desktopFiles = ctx.remote && ctx.remote.desktopFiles;
+        const Page = makePage(desktopFiles);
         ctx.inject(["layout"], (pageCtx) => pageCtx.slots.inject("main", () => {
           const unregisterPage = pageCtx.slots.register({
             name: "main",
@@ -634,7 +716,8 @@
       }
 
       exports.apply = apply;
-      exports.inject = ["slots"];
+      exports.createApp = createApp;
+      exports.inject = ["slots", "remote", "remote.desktopFiles"];
       const stylesheets = { "styles.css": { text: () => /*__POTETO_STYLES__*/null } };
       exports.stylesheets = stylesheets;
       registeredStylesheets = module.exports.stylesheets;
