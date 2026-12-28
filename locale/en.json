@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Poteto native workflows",
+    "description": "A read-only reader for pstack's 36 workflow skills and 24 principles, organized by four stages: Prepare, Design, Build, and Verify & Ship. Each stage lists the skills it draws on. Translated skills switch between Chinese and the English original; untranslated skills are labeled and keep their original text. Open it from the potato icon in the sidebar. Pure local reader: nothing is loaded into or rewritten from the upstream skills, and turning the plugin off removes the entry."
+  }
+}

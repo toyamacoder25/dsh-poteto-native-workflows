@@ -1,0 +1,3 @@
+- insert:
+    - id: poteto-native-workflows
+      name: '@local/poteto-native-workflows'

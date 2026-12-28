@@ -1,0 +1,63 @@
+{
+  "name": "@local/poteto-native-workflows",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "在 DeepSeek Harness 左侧栏打开「土豆姐原生工作流」只读浏览页，按准备、设计、实现、验证与交付四个阶段查看 pstack 的 36 个流程技能与 24 条原则，并在已完成的中文精译和英文原文之间切换。",
+  "license": "MIT",
+  "author": "toyamacoder25",
+  "homepage": "https://github.com/toyamacoder25/dsh-poteto-native-workflows#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/toyamacoder25/dsh-poteto-native-workflows.git"
+  },
+  "bugs": {
+    "url": "https://github.com/toyamacoder25/dsh-poteto-native-workflows/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "pstack",
+    "poteto",
+    "skills",
+    "workflow",
+    "chinese"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "scripts": {
+    "build": "python3 build.py",
+    "verify": "python3 scripts/verify-translations.py",
+    "test": "python3 build.py && node tests/plugin.test.cjs",
+    "test:ui": "node tests/plugin.test.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.62.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
