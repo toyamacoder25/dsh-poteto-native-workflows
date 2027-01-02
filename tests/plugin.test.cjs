@@ -29,8 +29,8 @@ async function mountApp(browser, options = {}) {
   page.on('console', (msg) => { if (msg.type() === 'error') errors.push('console: ' + msg.text()); });
   await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${THEMES[theme]}\n${PAGE_CSS}</style></head><body><div id="mount"></div></body></html>`);
   await page.evaluate(() => {
-    window.__factory = null;
-    window.__ModuleLoader__ = { load(def) { window.__factory = def.factory; } };
+    window.__definition = null;
+    window.__ModuleLoader__ = { load(def) { window.__definition = def; } };
   });
   await page.addScriptTag({ path: CLIENT });
   const init = await page.evaluate((remoteConfig) => {
@@ -41,7 +41,7 @@ async function mountApp(browser, options = {}) {
       useRef() { return { current: mount }; },
       useEffect(fn) { const cleanup = fn(); return cleanup; },
     };
-    const mod = window.__factory((id) => { if (id === 'react') return ReactShim; throw new Error('unknown require ' + id); });
+    const mod = window.__definition.factory((id) => { if (id === 'react') return ReactShim; throw new Error('unknown require ' + id); });
     window.__mod = mod;
     let registeredMain = null;
     const registrations = [];
@@ -74,8 +74,10 @@ async function mountApp(browser, options = {}) {
       },
     } : undefined;
     mod.apply({ remote, inject(deps, cb) { applyDeps.push(deps); cb(pageCtx); } });
+    const sheet = window.__definition.meta().stylesheets['styles.css'];
+    if (!sheet || typeof sheet.text !== 'function') throw new Error('meta() does not expose styles.css');
     const style = document.createElement('style');
-    style.textContent = mod.stylesheets['styles.css'].text();
+    style.textContent = sheet.text();
     document.head.appendChild(style);
     window.__registered = registrations;
     registeredMain();
@@ -123,7 +125,7 @@ async function main() {
 
   assert.equal(init.registrations.length, 2, 'registers exactly two UI pieces');
   assert.deepEqual(init.applyDeps, [['layout']]);
-  assert.deepEqual(init.inject, ['slots', 'remote', 'remote.desktopFiles']);
+  assert.deepEqual(init.inject, ['slots', 'remote', 'remote:desktopFiles']);
   assert.deepEqual(init.registrations[0], { name: 'main', key: 'poteto-native-workflows' });
   assert.deepEqual(init.registrations[1], { name: 'sidebar.panellist', id: 'poteto-native-workflows', order: 40, label: '土豆姐原生工作流' });
   pass('slot registration', 'main + sidebar.panellist order 40');

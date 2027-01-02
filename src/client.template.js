@@ -717,7 +717,7 @@
 
       exports.apply = apply;
       exports.createApp = createApp;
-      exports.inject = ["slots", "remote", "remote.desktopFiles"];
+      exports.inject = ["slots", "remote", "remote:desktopFiles"];
       const stylesheets = { "styles.css": { text: () => /*__POTETO_STYLES__*/null } };
       exports.stylesheets = stylesheets;
       registeredStylesheets = module.exports.stylesheets;

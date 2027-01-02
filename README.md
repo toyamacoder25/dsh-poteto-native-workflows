@@ -50,7 +50,7 @@
 
 ## 安装
 
-需要 DeepSeek Harness，已在 **0.3.0-rc.3** 上实际安装并验证。
+需要 DeepSeek Harness，已在 **0.4.0-rc.2** 上实际安装并验证。
 
 - **从插件市场**：收录后，在 DSH 的插件市场搜索「土豆姐原生工作流」或仓库名 `dsh-poteto-native-workflows` 安装。收录状态以市场为准。
 - **从本地目录**：克隆或下载本仓库，在 DSH 的插件管理里添加本地插件目录，指向仓库根目录；启用后左侧栏出现金色土豆图标。命令行安装 GitHub 源码的方式以你所用的 DSH 版本说明为准。
@@ -103,7 +103,7 @@ npm test          # 构建后跑 DSH 插件 41 项 + 离线 HTML 13 项真实浏
 
 ## English
 
-**Poteto Native Workflows** is a read-only DeepSeek Harness plugin that turns pstack 0.15.51 into a staged, searchable library in the sidebar. It ships all 36 workflow skills and 24 engineering principles from [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack) with a complete Chinese translation (60/60), toggled side by side with the original English. The stage view is an editorial reading order, not an upstream hard classification. Runtime has zero dependencies and makes no network requests. The same build also emits `poteto-native-workflows.html`, a self-contained single-file offline copy that follows the system light/dark scheme. Built and verified on DSH 0.3.0-rc.3.
+**Poteto Native Workflows** is a read-only DeepSeek Harness plugin that turns pstack 0.15.51 into a staged, searchable library in the sidebar. It ships all 36 workflow skills and 24 engineering principles from [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack) with a complete Chinese translation (60/60), toggled side by side with the original English. The stage view is an editorial reading order, not an upstream hard classification. Runtime has zero dependencies and makes no network requests. The same build also emits `poteto-native-workflows.html`, a self-contained single-file offline copy that follows the system light/dark scheme. Built and verified on DSH 0.4.0-rc.2.
 
 ## 许可与致谢
 
